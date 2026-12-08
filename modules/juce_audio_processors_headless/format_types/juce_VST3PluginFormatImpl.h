@@ -2260,6 +2260,11 @@ public:
         return holder->component.get();
     }
 
+    Steinberg::Vst::IEditController* getIEditControllerPtr() const noexcept override
+    {
+        return editController.get();
+    }
+
    #ifdef JUCE_INTERNAL_HAS_ARA
           AudioPluginExtensions::ARAClient* getARAClient()       override { return this; }
     const AudioPluginExtensions::ARAClient* getARAClient() const override { return this; }
