@@ -86,9 +86,7 @@ public:
                     return -1;
 
                 const int maxWaitingTime = 30;
-                waitForInput (pipe, timeoutEnd == 0 ? maxWaitingTime
-                                                    : jmin (maxWaitingTime,
-                                                            (int) (timeoutEnd - Time::getMillisecondCounter())));
+                waitForInput (pipe, getWaitingTime (timeoutEnd, maxWaitingTime));
                 continue;
             }
 
@@ -121,9 +119,7 @@ public:
                 const int maxWaitingTime = 30;
 
                 if (error == EWOULDBLOCK || error == EAGAIN)
-                    waitToWrite (pipe, timeoutEnd == 0 ? maxWaitingTime
-                                                       : jmin (maxWaitingTime,
-                                                               (int) (timeoutEnd - Time::getMillisecondCounter())));
+                    waitToWrite (pipe, getWaitingTime (timeoutEnd, maxWaitingTime));
                 else
                     return -1;
 
@@ -204,17 +200,33 @@ public:
 private:
     static void signalHandler (int) {}
 
-    static uint32 getTimeoutEnd (int timeOutMilliseconds)
+    // Time::getMillisecondCounter() is 32-bit and wraps after ~49.7 days of uptime, so a
+    // non-wrapping monotonic clock must be used here.
+    static int64 getMonotonicMillis()
     {
-        return timeOutMilliseconds >= 0 ? Time::getMillisecondCounter() + (uint32) timeOutMilliseconds : 0;
+        return (int64) Time::getMillisecondCounterHiRes();
     }
 
-    static bool hasExpired (uint32 timeoutEnd)
+    static int64 getTimeoutEnd (int timeOutMilliseconds)
     {
-        return timeoutEnd != 0 && Time::getMillisecondCounter() >= timeoutEnd;
+        return timeOutMilliseconds >= 0 ? getMonotonicMillis() + timeOutMilliseconds : 0;
     }
 
-    int openPipe (const String& name, int flags, uint32 timeoutEnd)
+    static bool hasExpired (int64 timeoutEnd)
+    {
+        return timeoutEnd != 0 && getMonotonicMillis() >= timeoutEnd;
+    }
+
+    // A negative poll() timeout means "wait forever", so this must never return less than zero.
+    static int getWaitingTime (int64 timeoutEnd, int maxWaitingTime)
+    {
+        if (timeoutEnd == 0)
+            return maxWaitingTime;
+
+        return (int) jlimit ((int64) 0, (int64) maxWaitingTime, timeoutEnd - getMonotonicMillis());
+    }
+
+    int openPipe (const String& name, int flags, int64 timeoutEnd)
     {
         for (;;)
         {
@@ -227,7 +239,7 @@ private:
         }
     }
 
-    int openPipe (bool isInput, uint32 timeoutEnd)
+    int openPipe (bool isInput, int64 timeoutEnd)
     {
         auto& pipe = isInput ? pipeIn : pipeOut;
         const auto flags = (isInput ? O_RDWR : O_WRONLY) | O_NONBLOCK;
